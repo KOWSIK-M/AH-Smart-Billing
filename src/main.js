@@ -148,8 +148,15 @@ const products = rows.trim().split('\n').map((line, i) => {
   return { id:i+1, name, weight, price:Number(price), category:categories[Number(category)] };
 });
 const money = n => '₹' + new Intl.NumberFormat('en-IN',{maximumFractionDigits:0}).format(n);
-const norm = s => s.toLocaleLowerCase('te-IN').normalize('NFC').replace(/[\s\p{P}\p{S}]/gu,'');
-const aliases = {'అశ్వగంధచూర్ణం':['అశ్వగంధ చూర్ణం','అశ్వగంధ పొడి','అశ్వగంధం'],'ఉత్తరేణి ఆకు చూర్ణం':['ఉత్తరేణి చూర్ణం','ఉత్తరేణి ఆకు పొడి'],'ఉసిరి చూర్ణం':['ఉసిరి పొడి','ఆమ్లా పొడి'],'త్రిఫల చూర్ణం':['త్రిఫల పొడి'],'తులసి చూర్ణం':['తులసి పొడి'],'వాము చూర్ణం':['వాము పొడి'],'శతావరి చూర్ణం':['శతావరి పొడి']};
+// Search-only Telugu phonetic normalization: spoken aspirated/non-aspirated
+// and common dental/retroflex variants share a comparison form. Display names stay unchanged.
+const norm = s => s.toLocaleLowerCase('te-IN').normalize('NFC')
+ .replace(/[ఖఘ]/g,'క').replace(/[ఛఝ]/g,'చ').replace(/[ఠ]/g,'ట').replace(/[ఢ]/g,'డ')
+ .replace(/[థ]/g,'త').replace(/[ధ]/g,'ద').replace(/[ఫ]/g,'ప').replace(/[భ]/g,'బ')
+ .replace(/[టఠ]/g,'త').replace(/[డఢ]/g,'ద').replace(/[ణ]/g,'న')
+ .replace(/[శష]/g,'స')
+ .replace(/[\s\p{P}\p{S}]/gu,'');
+const aliases = {'అశ్వగంధచూర్ణం':['అశ్వగంధ చూర్ణం','అశ్వగంధ పొడి','అశ్వగంధం'],'ఉత్తరేణి ఆకు చూర్ణం':['ఉత్తరేణి చూర్ణం','ఉత్తరేణి ఆకు పొడి'],'ఉసిరి చూర్ణం':['ఉసిరి పొడి','ఆమ్లా పొడి'],'త్రిఫల చూర్ణం':['త్రిఫల పొడి'],'తులసి చూర్ణం':['తులసి పొడి'],'వాము చూర్ణం':['వాము పొడి'],'శతావరి చూర్ణం':['శతావరి పొడి'],'శొంఠి చూర్ణం':['సొంటి చూర్ణం','సుంఠి చూర్ణం','సుంతి చూర్ణం','శొంటి చూర్ణం','సొంఠి చూర్ణం']};
 function editDistance(a,b){const row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let prev=row[0];row[0]=i;for(let j=1;j<=b.length;j++){const old=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=old}}return row[b.length]}
 function matchScore(q,p){const n=norm(q),k=norm(p.name);if(!n)return 0;if(k===n)return 100;if(k.includes(n)||n.includes(k))return 82;const alias=(aliases[p.name]||[]).map(norm);if(alias.some(a=>a===n||a.includes(n)||n.includes(a)))return 98;const qt=n.match(/[\p{L}\p{N}]+/gu)||[],pt=(p.name.match(/[\p{L}\p{N}]+/gu)||[]).map(norm);const overlap=qt.filter(t=>pt.some(x=>x.includes(t)||t.includes(x))).length/Math.max(1,qt.length);const dist=editDistance(n,k),similarity=1-dist/Math.max(n.length,k.length);return Math.max(overlap*72,similarity>=.48?similarity*78:0)}
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
