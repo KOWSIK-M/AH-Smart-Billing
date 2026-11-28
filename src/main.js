@@ -312,7 +312,8 @@ function render(){
    const raw=searchInput.value.trim();
    if(!raw || !/[a-z]/i.test(raw))return;
    const exact=exactRomanLookup.get(romanNorm(raw));
-   const converted=exact?.name || toTelugu(raw);
+   const productMatch=exact||search(raw)[0];
+   const converted=productMatch?.name || toTelugu(raw);
    if(converted && converted!==raw){query=converted;searchInput.value=converted;updateSearchResults()}
  };
  searchInput.addEventListener('blur',e=>{if(e.relatedTarget?.closest?.('.result-add'))return;setTimeout(commitRomanInput,120)});
