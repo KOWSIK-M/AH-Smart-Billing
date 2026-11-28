@@ -341,24 +341,37 @@ function render(){
  ].join('');
  document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{activeTab=b.dataset.tab;render()}));
  const searchInput=document.querySelector('#search');
- let composing=false,searchTimer=null;
- const refreshSearch=()=>{query=searchInput.value;clearTimeout(searchTimer);searchTimer=setTimeout(updateSearchResults,180);};
+ let composing=false,searchTimer=null,lastScheduledValue='';
+ const SEARCH_IDLE_MS=260;
+ const scheduleSearch=(value=searchInput.value,immediate=false)=>{
+   query=value;
+   clearTimeout(searchTimer);
+   lastScheduledValue=value;
+   if(immediate){updateSearchResults();return}
+   searchTimer=setTimeout(()=>{
+     if(!composing && searchInput.isConnected && searchInput.value===lastScheduledValue){
+       query=searchInput.value;
+       updateSearchResults();
+     }
+   },SEARCH_IDLE_MS);
+ };
  searchInput.setAttribute('lang','te');
  searchInput.setAttribute('autocapitalize','off');
  searchInput.setAttribute('spellcheck','false');
- searchInput.addEventListener('compositionstart',()=>{composing=true});
- searchInput.addEventListener('compositionend',()=>{composing=false;query=searchInput.value;updateSearchResults()});
- searchInput.addEventListener('input',e=>{query=e.target.value;if(composing||e.isComposing)return;refreshSearch()});
- const commitRomanInput=()=>{
-   const raw=searchInput.value.trim();
-   if(!raw || !/[a-z]/i.test(raw))return;
-   const exact=exactRomanLookup.get(romanNorm(raw));
-   const productMatch=exact||search(raw)[0];
-   const converted=productMatch?.name || toTelugu(raw);
-   if(converted && converted!==raw){query=converted;searchInput.value=converted;updateSearchResults()}
- };
- searchInput.addEventListener('blur',e=>{if(e.relatedTarget?.closest?.('.result-add'))return;setTimeout(commitRomanInput,120)});
- searchInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commitRomanInput();searchInput.blur()}});
+ searchInput.setAttribute('autocomplete','off');
+ searchInput.addEventListener('compositionstart',()=>{composing=true;clearTimeout(searchTimer)});
+ searchInput.addEventListener('compositionend',()=>{
+   composing=false;
+   scheduleSearch(searchInput.value);
+ });
+ searchInput.addEventListener('input',e=>{
+   if(composing||e.isComposing)return;
+   scheduleSearch(e.target.value);
+ });
+ // Enter only forces the pending search; it is never required for live search.
+ searchInput.addEventListener('keydown',e=>{
+   if(e.key==='Enter'){e.preventDefault();clearTimeout(searchTimer);query=searchInput.value;updateSearchResults()}
+ });
 
  const resultHost=document.querySelector('#searchResults');
  resultHost.addEventListener('click',e=>{
