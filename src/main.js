@@ -179,29 +179,71 @@ const toTelugu = text => {
  if(!value || !/[a-z]/i.test(value)) return value;
  const key=romanNorm(value);
  for(const [name,list] of Object.entries(romanAliases)){
-   if(list.some(alias=>romanNorm(alias)===key)) return name;
+  if(list.some(alias=>romanNorm(alias)===key)) return name;
  }
- try { return Sanscript.t(value,'itrans_dravidian','telugu'); }
+ try { return Sanscript.t(value,'itrans','telugu'); }
  catch { return value; }
 };
-const romanProductKey = name => {
- try { return romanNorm(Sanscript.t(name,'telugu','itrans_dravidian')); }
- catch { return ''; }
-};
-function editDistance(a,b){const row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let prev=row[0];row[0]=i;for(let j=1;j<=b.length;j++){const old=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=old}}return row[b.length]}
-function matchScore(q,p){const n=norm(q),k=norm(p.name);if(!n)return 0;if(k===n)return 100;if(k.includes(n)||n.includes(k))return 82;const alias=(aliases[p.name]||[]).map(norm);if(alias.some(a=>a===n||a.includes(n)||n.includes(a)))return 98;const qt=n.match(/[\p{L}\p{N}]+/gu)||[],pt=(p.name.match(/[\p{L}\p{N}]+/gu)||[]).map(norm);const overlap=qt.filter(t=>pt.some(x=>x.includes(t)||t.includes(x))).length/Math.max(1,qt.length);const dist=editDistance(n,k),similarity=1-dist/Math.max(n.length,k.length);return Math.max(overlap*72,similarity>=.48?similarity*78:0)}
+function editDistance(a,b){
+ if(Math.abs(a.length-b.length)>2)return Math.max(a.length,b.length);
+ const row=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){
+  let prev=row[0];row[0]=i;
+  for(let j=1;j<=b.length;j++){
+   const old=row[j];
+   row[j]=Math.min(row[j]+1,row[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));
+   prev=old;
+  }
+ }
+ return row[b.length];
+}
+function matchScore(q,entry){
+ const n=norm(q),rn=romanNorm(q),k=entry.key;
+ if(!n&&!rn)return 0;
+ if(k===n)return 110;
+ if(k.startsWith(n)&&n.length>=2)return 96;
+ if(k.includes(n)&&n.length>=3)return 88;
+ if(n.includes(k)&&k.length>=3)return 78;
+ for(const a of entry.teluguAliases){if(a===n)return 105;if(a.startsWith(n)&&n.length>=3)return 94;if(a.includes(n)&&n.length>=4)return 86}
+ for(const a of entry.romanAliases){if(a===rn)return 110;if(a.startsWith(rn)&&rn.length>=3)return 96;if(a.includes(rn)&&rn.length>=4)return 88}
+ if(rn.length>=5){
+  for(const a of entry.romanAliases){
+   if(Math.abs(a.length-rn.length)>2)continue;
+   const d=editDistance(rn,a),score=1-d/Math.max(rn.length,a.length);
+   if(score>=.72)return Math.max(72,score*92);
+  }
+ }
+ if(n.length>=5&&Math.abs(k.length-n.length)<=2){
+  const d=editDistance(n,k),score=1-d/Math.max(n.length,k.length);
+  if(score>=.72)return score*86;
+ }
+ return 0;
+}
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let cart=[]; try{cart=JSON.parse(localStorage.getItem('ah-cart')||'[]')}catch{}
 let query='',notice='',pendingQty=1,recognition=null,isListening=false,micStream=null,requestedWeightLabel='';
 const app=document.querySelector('#app');
 const total=()=>cart.reduce((s,p)=>s+p.price*p.qty,0);
 const save=()=>localStorage.setItem('ah-cart',JSON.stringify(cart));
-const productSearchIndex=products.map(p=>({p,key:norm(p.name),roman:romanProductKey(p.name)}));
+const productSearchIndex=products.map(p=>({
+ p,key:norm(p.name),
+ teluguAliases:(aliases[p.name]||[]).map(norm),
+ romanAliases:(romanAliases[p.name]||[]).map(romanNorm)
+}));
+const exactRomanLookup=new Map();
+for(const entry of productSearchIndex)for(const alias of entry.romanAliases)exactRomanLookup.set(alias,entry.p);
 function search(q){
- const n=norm(q),rn=romanNorm(q);
+ const raw=String(q||'').trim(),n=norm(raw),rn=romanNorm(raw);
  if(Math.max(n.length,rn.length)<2)return[];
- return productSearchIndex.map(entry=>({p:entry.p,score:matchScore(q,entry.p,entry)}))
-  .filter(x=>x.score>=38).sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.p);
+ const exact=exactRomanLookup.get(rn);
+ if(exact)return[exact];
+ const ranked=[];
+ for(const entry of productSearchIndex){
+  const score=matchScore(raw,entry);
+  if(score>=68)ranked.push({p:entry.p,score});
+ }
+ ranked.sort((a,b)=>b.score-a.score);
+ return ranked.slice(0,6).map(x=>x.p);
 }
 function updateSearchResults(){
  const host=document.querySelector('#searchResults');if(!host)return;
@@ -230,9 +272,9 @@ function stopVoice(update=true){isListening=false;if(recognition){recognition.on
 function printBill(){
  if(!cart.length)return;
  const customer=document.querySelector('#customer')?.value.trim()||'';
- const lines=cart.map((p,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(p.name)+'<small>'+esc(p.weight)+'</small></td><td>'+p.qty+'</td><td>'+money(p.price)+'</td><td>'+money(p.qty*p.price)+'</td></tr>').join('');
+ const lines=cart.map((p,i)=>'<article class="line"><div class="line-top"><span class="index">'+(i+1)+'.</span><strong>'+esc(p.name)+'</strong></div><div class="line-bottom"><span>'+p.qty+' × '+money(p.price)+' / '+esc(p.weight)+'</span><b>'+money(p.qty*p.price)+'</b></div></article>').join('');
  const w=window.open('','_blank','width=420,height=720');if(!w){alert('Receipt తెరవడానికి pop-up permission ఇవ్వండి');return}
- w.document.write('<!doctype html><html lang="te"><meta charset="utf-8"><title>AH Receipt</title><style>@page{size:80mm auto;margin:5mm}body{font-family:Arial,sans-serif;width:100%;font-size:12px}h2{text-align:center}p{text-align:center;font-size:11px}table{width:100%;border-collapse:collapse;font-size:10px}td,th{padding:5px 2px;border-bottom:1px dotted #aaa;text-align:left}td:nth-child(n+3),th:nth-child(n+3){text-align:right}small{display:block}.total{text-align:right;font-weight:bold;font-size:17px;margin:12px 0}.thanks{text-align:center;margin-top:15px}</style><h2>అంజనేయ హెర్బల్స్</h2><p>బిల్ రసీదు<br>'+new Date().toLocaleString('te-IN')+(customer?'<br>Customer: '+esc(customer):'')+'</p><table><thead><tr><th>#</th><th>Product</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>'+lines+'</tbody></table><div class="total">మొత్తం: '+money(total())+'</div><div class="thanks">ధన్యవాదాలు! మళ్లీ రండి 🙏</div><script>window.onload=()=>window.print()<\/script></html>');
+ w.document.write('<!doctype html><html lang="te"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AH Receipt</title><style>*{box-sizing:border-box}@page{size:80mm auto;margin:2mm}html,body{margin:0;padding:0;width:100%;max-width:100%;overflow-wrap:anywhere}body{font-family:Arial,"Noto Sans Telugu",sans-serif;font-size:11px;color:#111;padding:2mm;width:100%}h2{text-align:center;font-size:17px;margin:2px 0 5px}p{text-align:center;font-size:10px;line-height:1.5;margin:4px 0 10px}.line{padding:6px 0;border-bottom:1px dotted #999;break-inside:avoid}.line-top{display:flex;align-items:flex-start;gap:4px}.line-top strong{font-size:11px;line-height:1.45;min-width:0;overflow-wrap:anywhere}.index{flex:0 0 14px}.line-bottom{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin:3px 0 0 18px;font-size:10px}.line-bottom span{min-width:0;overflow-wrap:anywhere}.line-bottom b{white-space:nowrap;text-align:right;flex:0 0 auto;font-size:11px}.total{display:flex;justify-content:space-between;gap:8px;font-weight:bold;font-size:16px;margin:12px 0;padding-top:8px;border-top:1px solid #222}.total span:last-child{white-space:nowrap}.thanks{text-align:center;margin-top:12px;font-size:11px}@media print{body{width:auto;max-width:none}}</style><h2>అంజనేయ హెర్బల్స్</h2><p>బిల్ రసీదు<br>'+new Date().toLocaleString('te-IN')+(customer?'<br>Customer: '+esc(customer):'')+'</p>'+lines+'<div class="total"><span>మొత్తం</span><span>'+money(total())+'</span></div><div class="thanks">ధన్యవాదాలు! మళ్లీ రండి 🙏</div><script>window.onload=()=>window.print()<\\/script></html>');
  w.document.close();
 }
 function render(){
@@ -260,8 +302,8 @@ function render(){
  const commitRomanInput=()=>{
    const raw=searchInput.value.trim();
    if(!raw || !/[a-z]/i.test(raw))return;
-   const exact=Object.entries(romanAliases).find(([,list])=>list.some(alias=>romanNorm(alias)===romanNorm(raw)));
-   const converted=exact?exact[0]:toTelugu(raw);
+   const exact=exactRomanLookup.get(romanNorm(raw));
+   const converted=exact?.name || toTelugu(raw);
    if(converted && converted!==raw){query=converted;searchInput.value=converted;updateSearchResults()}
  };
  searchInput.addEventListener('blur',e=>{if(e.relatedTarget?.closest?.('.result-add'))return;setTimeout(commitRomanInput,120)});
