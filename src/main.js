@@ -151,7 +151,7 @@ const money = n => '₹' + new Intl.NumberFormat('en-IN',{maximumFractionDigits:
 // Search-only Telugu phonetic normalization: spoken aspirated/non-aspirated
 // and common dental/retroflex variants share a comparison form. Display names stay unchanged.
 const norm = s => s.toLocaleLowerCase('te-IN').normalize('NFC')
- .replace(/[ఖఘ]/g,'క').replace(/[ఛఝ]/g,'చ').replace(/[ఠ]/g,'ట').replace(/[ఢ]/g,'డ')
+ .replace(/ఖ/g,'క').replace(/ఘ/g,'గ').replace(/ఛ/g,'చ').replace(/ఝ/g,'జ').replace(/ఠ/g,'ట').replace(/ఢ/g,'డ')
  .replace(/[థ]/g,'త').replace(/[ధ]/g,'ద').replace(/[ఫ]/g,'ప').replace(/[భ]/g,'బ')
  .replace(/[టఠ]/g,'త').replace(/[డఢ]/g,'ద').replace(/[ణ]/g,'న')
  .replace(/[శష]/g,'స')
