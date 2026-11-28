@@ -144,11 +144,22 @@ const rows = `అక్కలకర్ర చూర్ణం|50 g|240|0
 హెర్బల్ స్లిమ్ పౌడర్|100 g|200|0
 వాము వాటర్|500 ml|120|1
 అలోవెరా జెల్|250 g|300|2`;
-const products = rows.trim().split('\n').map((line, i) => {
+let products = rows.trim().split('\n').map((line, i) => {
   const [name, weight, price, category] = line.split('|');
-  return { id:i+1, name, weight, price:Number(price), category:categories[Number(category)] };
+  return { id:i+1, name, weight, price:Number(price), category:categories[Number(category)], available:true, stock:null };
 });
 const money = n => '₹' + new Intl.NumberFormat('en-IN',{maximumFractionDigits:0}).format(n);
+try {
+ const saved=JSON.parse(localStorage.getItem('ah-products')||'{}');
+ products=products.map(p=>({...p,...(saved[p.id]||{})}));
+} catch {}
+let activeTab='billing';
+const quickQty={};
+const saveCatalogue=()=>{
+ const data=Object.fromEntries(products.map(p=>[p.id,{price:p.price,weight:p.weight,available:p.available!==false,stock:p.stock??null}]));
+ localStorage.setItem('ah-products',JSON.stringify(data));
+};
+
 // Search-only Telugu phonetic normalization: spoken aspirated/non-aspirated
 // and common dental/retroflex variants share a comparison form. Display names stay unchanged.
 const norm = s => s.toLocaleLowerCase('te-IN').normalize('NFC')
@@ -234,20 +245,26 @@ let query='',notice='',pendingQty=1,recognition=null,isListening=false,micStream
 const app=document.querySelector('#app');
 const total=()=>cart.reduce((s,p)=>s+p.price*p.qty,0);
 const save=()=>localStorage.setItem('ah-cart',JSON.stringify(cart));
-const productSearchIndex=products.map(p=>({
- p,key:norm(p.name),romanKey:romanProductKey(p.name),
- teluguAliases:(aliases[p.name]||[]).map(norm),
- romanAliases:(romanAliases[p.name]||[]).map(romanNorm)
-}));
+let productSearchIndex=[];
 const exactRomanLookup=new Map();
-for(const entry of productSearchIndex)for(const alias of entry.romanAliases)exactRomanLookup.set(alias,entry.p);
+function rebuildSearchIndex(){
+ productSearchIndex=products.map(p=>({
+  p,key:norm(p.name),romanKey:romanProductKey(p.name),
+  teluguAliases:(aliases[p.name]||[]).map(norm),
+  romanAliases:(romanAliases[p.name]||[]).map(romanNorm)
+ }));
+ exactRomanLookup.clear();
+ for(const entry of productSearchIndex)for(const alias of entry.romanAliases)exactRomanLookup.set(alias,entry.p);
+}
+rebuildSearchIndex();
 function search(q){
  const raw=String(q||'').trim(),n=norm(raw),rn=romanNorm(raw);
  if(Math.max(n.length,rn.length)<2)return[];
  const exact=exactRomanLookup.get(rn);
- if(exact)return[exact];
+ if(exact)return exact.available===false?[]:[exact];
  const ranked=[];
  for(const entry of productSearchIndex){
+  if(entry.p.available===false)continue;
   const score=matchScore(n,rn,entry);
   if(score>=68)ranked.push({p:entry.p,score});
  }
@@ -257,9 +274,9 @@ function search(q){
 function updateSearchResults(){
  const host=document.querySelector('#searchResults');if(!host)return;
  const found=search(query);
- host.innerHTML=query?'<div class="results-head">సరిపోలిన ఉత్పత్తులు <span>'+found.length+'</span></div><div class="results">'+(found.map(p=>'<div class="product-result"><span><strong>'+esc(p.name)+'</strong><small>'+esc(p.weight)+' · '+esc(p.category)+'</small></span><b>'+money(p.price)+'</b><button class="result-add" data-add="'+p.id+'">＋ Add</button></div>').join('')||'<p class="empty">Product దొరకలేదు. వేరే spellingతో ప్రయత్నించండి.</p>')+'</div>':'<div class="quick-note">మొత్తం '+products.length+' ఉత్పత్తులు catalogueలో ఉన్నాయి</div>';
+ host.innerHTML=query?'<div class="results-head">సరిపోలిన ఉత్పత్తులు <span>'+found.length+'</span></div><div class="results">'+(found.map(p=>'<div class="product-result"><span><strong>'+esc(p.name)+'</strong><small>'+esc(p.weight)+' · '+esc(p.category)+'</small></span><b>'+money(p.price)+'</b><div class="quick-qty"><button data-qminus="'+p.id+'" aria-label="Decrease quick quantity">−</button><span>'+Math.max(1,quickQty[p.id]||pendingQty)+'</span><button data-qplus="'+p.id+'" aria-label="Increase quick quantity">+</button></div><button class="result-add" data-add="'+p.id+'">＋ Add</button></div>').join('')||'<p class="empty">Product దొరకలేదు. వేరే spellingతో ప్రయత్నించండి.</p>')+'</div>':'<div class="quick-note">మొత్తం '+products.length+' ఉత్పత్తులు catalogueలో ఉన్నాయి</div>';
 }
-function add(p,qty=1){const old=cart.find(x=>x.id===p.id);if(old)old.qty+=qty;else cart.push({...p,qty});save();query='';pendingQty=1;requestedWeightLabel='';notice=p.name+' బిల్లులో చేర్చబడింది';render()}
+function add(p,qty=1){if(!p||p.available===false)return;const old=cart.find(x=>x.id===p.id);if(old)old.qty+=qty;else cart.push({...p,qty});save();query='';pendingQty=1;requestedWeightLabel='';notice=p.name+' బిల్లులో చేర్చబడింది';render()}
 function changeQty(id,n){const p=cart.find(x=>x.id===id);if(!p)return;const next=Number(n);if(!Number.isFinite(next)||next<=0)cart=cart.filter(x=>x.id!==id);else p.qty=Math.min(999,Math.floor(next));save();render()}
 function packGrams(weight){const m=String(weight||'').match(/([0-9.]+)\s*(kg|kgs|g|gm|gms|gram|grams)/i);if(!m)return null;return Number(m[1])*(/^kg/i.test(m[2])?1000:1)}
 function weightSummary(p){const g=packGrams(p.weight);if(!g)return p.qty+' × '+p.weight;const total=g*p.qty;return total%1000===0?(total/1000)+' kg total':total+' g total'}
@@ -288,8 +305,29 @@ function printBill(){
 }
 function render(){
  const found=search(query),count=cart.reduce((s,p)=>s+p.qty,0);
- app.innerHTML=[
- '<header class="topbar"><div class="brandmark">AH</div><div><div class="brand">అంజనేయ హెర్బల్స్</div><div class="subtitle">SMART BILLING · తెలుగు వాయిస్</div></div><span class="live">● READY</span></header>',
+ const header='<header class="topbar"><div class="brandmark">AH</div><div><div class="brand">అంజనేయ హెర్బల్స్</div><div class="subtitle">SMART BILLING · తెలుగు వాయిస్</div></div><span class="live">● READY</span></header>';
+ const nav='<nav class="main-nav"><button data-tab="billing" class="'+(activeTab==='billing'?'active':'')+'">▣ Billing</button><button data-tab="products" class="'+(activeTab==='products'?'active':'')+'">▤ Products & Stock</button></nav>';
+ if(activeTab==='products'){
+  app.innerHTML=header+nav+'<main><section class="welcome"><div><p class="eyebrow">CATALOGUE MANAGEMENT</p><h1>ఉత్పత్తుల వివరాలు</h1><p>ధరలు, ప్యాక్ బరువు, స్టాక్ మరియు availability మార్చండి.</p></div><div class="welcome-icon">✎</div></section><section class="bill-panel"><div class="section-head"><div><p class="eyebrow">PRODUCT DATA</p><h2>'+products.length+' Products</h2></div><span class="item-count">ఈ deviceలో save అవుతుంది</span></div><input id="adminFilter" class="customer-input" placeholder="ఉత్పత్తి పేరు వెతకండి..."><div class="admin-list" id="adminList">'+products.map(p=>'<article class="admin-product" data-admin-row="'+p.id+'"><div class="admin-product-head"><strong>'+esc(p.name)+'</strong><span class="admin-id">#'+p.id+'</span></div><div class="admin-fields"><label>ధర (₹)<input type="number" min="0" step="1" data-price="'+p.id+'" value="'+p.price+'"></label><label>ప్యాక్ / బరువు<input type="text" data-weight="'+p.id+'" value="'+esc(p.weight)+'"></label><label>స్టాక్ (packs)<input type="number" min="0" step="1" data-stock="'+p.id+'" value="'+(p.stock??'')+'" placeholder="తెలియదు"></label></div><div class="admin-actions"><label class="availability"><input type="checkbox" data-available="'+p.id+'" '+(p.available!==false?'checked':'')+'> అమ్మకానికి అందుబాటులో ఉంది</label><button class="save-product" data-save-product="'+p.id+'">Save changes</button></div></article>').join('')+'</div><div class="admin-add"><h3>కొత్త ఉత్పత్తి చేర్చండి</h3><div class="admin-fields"><label>పేరు<input id="newName" placeholder="ఉత్పత్తి పేరు"></label><label>ధర (₹)<input id="newPrice" type="number" min="0" placeholder="0"></label><label>బరువు<input id="newWeight" placeholder="100 g"></label></div><button class="save-product" id="addProduct">＋ Add product</button></div><p class="admin-note">గమనిక: ఈ వెర్షన్‌లో మార్పులు ఈ browser/deviceలో మాత్రమే నిల్వ ఉంటాయి. ఇతర phonesలో కూడా ఒకేసారి కనిపించాలంటే secure shared database మరియు admin login అవసరం.</p></section><footer>AH SMART BILLING · CATALOGUE SETTINGS</footer></main>';
+  document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{activeTab=b.dataset.tab;render()}));
+  const filter=document.querySelector('#adminFilter');
+  filter.addEventListener('input',()=>{const q=norm(filter.value);document.querySelectorAll('[data-admin-row]').forEach(row=>row.hidden=!norm(row.querySelector('.admin-product-head strong').textContent).includes(q))});
+  document.querySelectorAll('[data-save-product]').forEach(b=>b.addEventListener('click',()=>{
+   const id=Number(b.dataset.saveProduct),p=products.find(x=>x.id===id);if(!p)return;
+   const price=Number(document.querySelector('[data-price="'+id+'"]').value),weight=document.querySelector('[data-weight="'+id+'"]').value.trim(),stockRaw=document.querySelector('[data-stock="'+id+'"]').value;
+   if(!Number.isFinite(price)||price<0||!weight){alert('ధర మరియు బరువు సరిగ్గా నమోదు చేయండి.');return}
+   p.price=price;p.weight=weight;p.stock=stockRaw===''?null:Math.max(0,Number(stockRaw));p.available=document.querySelector('[data-available="'+id+'"]').checked;
+   saveCatalogue();rebuildSearchIndex();notice='Product వివరాలు save అయ్యాయి';b.textContent='✓ Saved';setTimeout(()=>{if(b.isConnected)b.textContent='Save changes'},1200);
+  }));
+  document.querySelector('#addProduct').addEventListener('click',()=>{
+   const name=document.querySelector('#newName').value.trim(),price=Number(document.querySelector('#newPrice').value),weight=document.querySelector('#newWeight').value.trim();
+   if(!name||!Number.isFinite(price)||price<0||!weight){alert('పేరు, సరైన ధర మరియు బరువు నమోదు చేయండి.');return}
+   const id=Math.max(0,...products.map(p=>p.id))+1;products.push({id,name,price,weight,category:'ఇతర ఉత్పత్తులు',available:true,stock:null});saveCatalogue();rebuildSearchIndex();render();
+  });
+  return;
+ }
+ app.innerHTML=header+nav+[
+
  '<main><section class="welcome"><div><p class="eyebrow">SHOP BILLING</p><h1>కొత్త బిల్ ప్రారంభించండి</h1><p>Product పేరు వెతకండి లేదా తెలుగులో మాట్లాడండి.</p></div><div class="welcome-icon">✳</div></section>',
  '<section class="search-panel"><label class="field-label" for="search">PRODUCT SEARCH</label><div class="search-row"><span class="search-icon">⌕</span><input id="search" value="'+esc(query)+'" placeholder="ఉదా: అశ్వగంధ చూర్ణం" autocomplete="off"><button class="clear-search" id="clearSearch" aria-label="Clear search" '+(query?'':'hidden')+'>×</button><button class="voice-btn '+(isListening?"listening":"")+'" id="voice">'+(isListening?"■ Stop":"🎙 మాట్లాడండి")+'</button></div>',
  '<div class="hint">తెలుగు లేదా Englishలో టైప్ చేయండి. ఉదా: ashwagandha churnam · Voice: “అశ్వగంధ చూర్ణం రెండు”</div>',
@@ -299,6 +337,7 @@ function render(){
  cart.length?'<div class="cart-list">'+cart.map(p=>'<div class="cart-item"><div class="item-info"><strong>'+esc(p.name)+'</strong><small>'+esc(p.weight)+' pack · '+money(p.price)+' / pack · '+weightSummary(p)+'</small></div><div class="qty-control"><button data-dec="'+p.id+'" aria-label="Decrease quantity">−</button><input data-qty="'+p.id+'" value="'+p.qty+'" inputmode="numeric" aria-label="Package quantity"><button data-inc="'+p.id+'" aria-label="Increase quantity">+</button></div><div class="line-total">'+money(p.qty*p.price)+'</div><button class="remove" data-remove="'+p.id+'" aria-label="Remove product">×</button></div>').join('')+'</div>':'<div class="empty-cart"><div>🧾</div><strong>ఇంకా products చేర్చలేదు</strong><span>పై search ద్వారా products బిల్లులో చేర్చండి</span></div>',
  '<div class="bill-total"><span>బిల్ మొత్తం</span><strong>'+money(total())+'</strong></div><div class="actions"><button class="clear-btn" id="clear">Clear</button><button class="print-btn" id="print">▣ బిల్ ప్రింట్ చేయండి</button></div><p class="print-hint">Print నొక్కినప్పుడు phone యొక్క print dialog తెరుచుకుంటుంది.</p></section><footer>AH SMART BILLING · Product rates Excel catalogue ఆధారంగా</footer></main>'
  ].join('');
+ document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{activeTab=b.dataset.tab;render()}));
  const searchInput=document.querySelector('#search');
  let composing=false,searchTimer=null;
  const refreshSearch=()=>{query=searchInput.value;clearTimeout(searchTimer);searchTimer=setTimeout(updateSearchResults,180);};
@@ -320,7 +359,12 @@ function render(){
  searchInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commitRomanInput();searchInput.blur()}});
 
  const resultHost=document.querySelector('#searchResults');
- resultHost.addEventListener('click',e=>{const button=e.target.closest('[data-add]');if(button)add(products.find(p=>p.id===Number(button.dataset.add)),pendingQty)});
+ resultHost.addEventListener('click',e=>{
+  const minus=e.target.closest('[data-qminus]'),plus=e.target.closest('[data-qplus]'),button=e.target.closest('[data-add]');
+  if(minus){const id=Number(minus.dataset.qminus);quickQty[id]=Math.max(1,(quickQty[id]||pendingQty)-1);updateSearchResults();return}
+  if(plus){const id=Number(plus.dataset.qplus);quickQty[id]=Math.min(999,(quickQty[id]||pendingQty)+1);updateSearchResults();return}
+  if(button){const id=Number(button.dataset.add),p=products.find(x=>x.id===id);add(p,Math.max(1,quickQty[id]||pendingQty));delete quickQty[id]}
+ });
  updateSearchResults();
  document.querySelector('#voice').addEventListener('click',startVoice);
  document.querySelector('#clearSearch').addEventListener('click',()=>{query='';notice='';pendingQty=1;requestedWeightLabel='';searchInput.value='';updateSearchResults();searchInput.focus()});
