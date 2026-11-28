@@ -1,4 +1,5 @@
 import './style.css';
+import Sanscript from '@indic-transliteration/sanscript';
 
 const categories = ['ఆయుర్వేద చూర్ణాలు', 'జ్యుసెస్ (Juices)', 'జెల్'];
 const rows = `అక్కలకర్ర చూర్ణం|50 g|240|0
@@ -158,6 +159,35 @@ const norm = s => s.toLocaleLowerCase('te-IN').normalize('NFC')
  .replace(/[శష]/g,'స').replace(/[ఱ]/g,'ర')
  .replace(/[\s\p{P}\p{S}]/gu,'');
 const aliases = {'అశ్వగంధచూర్ణం':['అశ్వగంధ చూర్ణం','అశ్వగంధ పొడి','అశ్వగంధం'],'ఉత్తరేణి ఆకు చూర్ణం':['ఉత్తరేణి చూర్ణం','ఉత్తరేణి ఆకు పొడి'],'ఉసిరి చూర్ణం':['ఉసిరి పొడి','ఆమ్లా పొడి'],'త్రిఫల చూర్ణం':['త్రిఫల పొడి'],'తులసి చూర్ణం':['తులసి పొడి'],'వాము చూర్ణం':['వాము పొడి'],'శతావరి చూర్ణం':['శతావరి పొడి'],'శొంఠి చూర్ణం':['సొంటి చూర్ణం','సుంఠి చూర్ణం','సుంతి చూర్ణం','శొంటి చూర్ణం','సొంఠి చూర్ణం']};
+// Roman spellings commonly used by shop customers. These aliases resolve to the
+// exact Telugu catalogue names; the catalogue itself is never rewritten.
+const romanAliases = {
+ 'అశ్వగంధచూర్ణం':['ashwagandha churnam','ashwagandha choornam','ashwagandha powder','ashwagandha'],
+ 'ఉత్తరేణి ఆకు చూర్ణం':['uttareni aaku churnam','uttareni aku churnam','uttareni churnam'],
+ 'ఉసిరి చూర్ణం':['usiri churnam','usiri powder','amla powder','amla churnam'],
+ 'తులసి చూర్ణం':['tulasi churnam','tulsi churnam','tulasi powder','tulsi powder'],
+ 'వాము చూర్ణం':['vamu churnam','vaamu churnam','ajwain powder','vamu powder'],
+ 'శతావరి చూర్ణం':['shatavari churnam','shatavari powder'],
+ 'శొంఠి చూర్ణం':['shonti churnam','sonthi churnam','sunthi churnam','sonti churnam','sunthi powder','dry ginger powder'],
+ 'త్రిఫల చూర్ణం':['triphala churnam','triphal churnam','triphala powder'],
+ 'వాము వాటర్':['vamu water','vaamu water','ajwain water'],
+ 'అలోవెరా జెల్':['aloe vera gel','aloevera gel']
+};
+const romanNorm = s => String(s).toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+const toTelugu = text => {
+ const value=String(text||'').trim();
+ if(!value || !/[a-z]/i.test(value)) return value;
+ const key=romanNorm(value);
+ for(const [name,list] of Object.entries(romanAliases)){
+   if(list.some(alias=>romanNorm(alias)===key)) return name;
+ }
+ try { return Sanscript.t(value,'itrans_dravidian','telugu'); }
+ catch { return value; }
+};
+const romanProductKey = name => {
+ try { return romanNorm(Sanscript.t(name,'telugu','itrans_dravidian')); }
+ catch { return ''; }
+};
 function editDistance(a,b){const row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let prev=row[0];row[0]=i;for(let j=1;j<=b.length;j++){const old=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=old}}return row[b.length]}
 function matchScore(q,p){const n=norm(q),k=norm(p.name);if(!n)return 0;if(k===n)return 100;if(k.includes(n)||n.includes(k))return 82;const alias=(aliases[p.name]||[]).map(norm);if(alias.some(a=>a===n||a.includes(n)||n.includes(a)))return 98;const qt=n.match(/[\p{L}\p{N}]+/gu)||[],pt=(p.name.match(/[\p{L}\p{N}]+/gu)||[]).map(norm);const overlap=qt.filter(t=>pt.some(x=>x.includes(t)||t.includes(x))).length/Math.max(1,qt.length);const dist=editDistance(n,k),similarity=1-dist/Math.max(n.length,k.length);return Math.max(overlap*72,similarity>=.48?similarity*78:0)}
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -166,8 +196,13 @@ let query='',notice='',pendingQty=1,recognition=null,isListening=false,micStream
 const app=document.querySelector('#app');
 const total=()=>cart.reduce((s,p)=>s+p.price*p.qty,0);
 const save=()=>localStorage.setItem('ah-cart',JSON.stringify(cart));
-const productSearchIndex=products.map(p=>({p,key:norm(p.name)}));
-function search(q){const n=norm(q);if(n.length<2)return[];return productSearchIndex.map(({p,key})=>({p,score:matchScore(n,p)})).filter(x=>x.score>=38).sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.p)}
+const productSearchIndex=products.map(p=>({p,key:norm(p.name),roman:romanProductKey(p.name)}));
+function search(q){
+ const n=norm(q),rn=romanNorm(q);
+ if(Math.max(n.length,rn.length)<2)return[];
+ return productSearchIndex.map(entry=>({p:entry.p,score:matchScore(q,entry.p,entry)}))
+  .filter(x=>x.score>=38).sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.p);
+}
 function updateSearchResults(){
  const host=document.querySelector('#searchResults');if(!host)return;
  const found=search(query);
@@ -177,8 +212,8 @@ function add(p,qty=1){const old=cart.find(x=>x.id===p.id);if(old)old.qty+=qty;el
 function changeQty(id,n){const p=cart.find(x=>x.id===id);if(!p)return;const next=Number(n);if(!Number.isFinite(next)||next<=0)cart=cart.filter(x=>x.id!==id);else p.qty=Math.min(999,Math.floor(next));save();render()}
 function packGrams(weight){const m=String(weight||'').match(/([0-9.]+)\s*(kg|kgs|g|gm|gms|gram|grams)/i);if(!m)return null;return Number(m[1])*(/^kg/i.test(m[2])?1000:1)}
 function weightSummary(p){const g=packGrams(p.weight);if(!g)return p.qty+' × '+p.weight;const total=g*p.qty;return total%1000===0?(total/1000)+' kg total':total+' g total'}
-function requestedGrams(text){const s=text.toLowerCase().replace(/,/g,' ');let m=s.match(/(\d+(?:\.\d+)?)\s*(kg|kgs|kilogram|kilograms|కిలోలు?|కేజీలు?)/i);if(m)return Number(m[1])*1000;m=s.match(/(\d+(?:\.\d+)?)\s*(g|gm|gms|gram|grams|గ్రాములు?)/i);if(m)return Number(m[1]);const words={'one':1,'ఒక':1,'ఒకటి':1,'రెండు':2,'మూడు':3,'నాలుగు':4,'ఐదు':5,'ఆరు':6,'ఏడు':7,'ఎనిమిది':8,'తొమ్మిది':9,'పది':10};for(const [w,n] of Object.entries(words)){const re=new RegExp('(?:^|\\s)'+w+'\\s*(?:kg|kgs|kilograms?|కిలోలు?|కేజీలు?)','i');if(re.test(s))return n*1000;const rg=new RegExp('(?:^|\\s)'+w+'\\s*(?:g|gm|gms|grams?|గ్రాములు?)','i');if(rg.test(s))return n;}return null}
-function parseSpoken(text){const weight=requestedGrams(text);const countMatch=text.match(/\d+/);const numberWords={'ఒకటి':1,'ఒక':1,'రెండు':2,'మూడు':3,'నాలుగు':4,'ఐదు':5,'ఆరు':6,'ఏడు':7,'ఎనిమిది':8,'తొమ్మిది':9,'పది':10,'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7,'eight':8,'nine':9,'ten':10};let count=countMatch?Number(countMatch[0]):1;for(const [w,n] of Object.entries(numberWords)){if(new RegExp('(?:^|\\s)'+w+'(?:$|\\s)','i').test(text)){count=n;break}}let clean=text.replace(/\b\d+(?:\.\d+)?\s*(?:kg|kgs|kilograms?|g|gm|gms|grams?)\b/ig,' ').replace(/\d+/g,' ').replace(/\b(?:kg|kgs|kilograms?|g|gm|gms|grams?)\b/ig,' ').replace(/కిలోలు?|కేజీలు?|గ్రాములు?/g,' ').replace(/ఒకటి|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది|one|two|three|four|five|six|seven|eight|nine|ten/gi,' ').replace(/\s+/g,' ').trim();if(weight){const best=products.find(p=>norm(p.name)===norm(clean))||products.find(p=>norm(p.name).includes(norm(clean))&&norm(clean).length>3);if(best){const unit=packGrams(best.weight);if(unit)count=Math.max(1,Math.ceil(weight/unit));requestedWeightLabel=weight>=1000?(weight/1000)+' kg':weight+' g';}}pendingQty=Math.max(1,count);return clean}
+function requestedGrams(text){const s=text.toLowerCase().replace(/,/g,' ');let m=s.match(/(\d+(?:\.\d+)?)\s*(kg|kgs|kilogram|kilograms|కిలోలు?|కేజీలు?)/i);if(m)return Number(m[1])*1000;m=s.match(/(\d+(?:\.\d+)?)\s*(g|gm|gms|gram|grams|గ్రాములు?)/i);if(m)return Number(m[1]);const words={'one':1,'ఒక':1,'ఒకటి':1,'రెండు':2,'మూడు':3,'నాలుగు':4,'ఐదు':5,'ఆరు':6,'ఏడు':7,'ఎనిమిది':8,'తొమ్మిది':9,'పది':10,'oka':1,'rendu':2,'moodu':3,'naalugu':4,'aidu':5,'aaru':6,'edu':7,'enimidi':8,'tommidi':9,'padi':10};for(const [w,n] of Object.entries(words)){const re=new RegExp('(?:^|\\s)'+w+'\\s*(?:kg|kgs|kilograms?|కిలోలు?|కేజీలు?)','i');if(re.test(s))return n*1000;const rg=new RegExp('(?:^|\\s)'+w+'\\s*(?:g|gm|gms|grams?|గ్రాములు?)','i');if(rg.test(s))return n;}return null}
+function parseSpoken(text){const weight=requestedGrams(text);const countMatch=text.match(/\d+/);const numberWords={'ఒకటి':1,'ఒక':1,'రెండు':2,'మూడు':3,'నాలుగు':4,'ఐదు':5,'ఆరు':6,'ఏడు':7,'ఎనిమిది':8,'తొమ్మిది':9,'పది':10,'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7,'eight':8,'nine':9,'ten':10};let count=countMatch?Number(countMatch[0]):1;for(const [w,n] of Object.entries(numberWords)){if(new RegExp('(?:^|\\s)'+w+'(?:$|\\s)','i').test(text)){count=n;break}}let clean=text.replace(/\b\d+(?:\.\d+)?\s*(?:kg|kgs|kilograms?|g|gm|gms|grams?)\b/ig,' ').replace(/\d+/g,' ').replace(/\b(?:kg|kgs|kilograms?|g|gm|gms|grams?)\b/ig,' ').replace(/కిలోలు?|కేజీలు?|గ్రాములు?/g,' ').replace(/ఒకటి|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది|one|two|three|four|five|six|seven|eight|nine|ten/gi,' ').replace(/\s+/g,' ').trim();if(weight){const best=search(clean)[0]||products.find(p=>norm(p.name)===norm(toTelugu(clean)));if(best){const unit=packGrams(best.weight);if(unit)count=Math.max(1,Math.ceil(weight/unit));requestedWeightLabel=weight>=1000?(weight/1000)+' kg':weight+' g';}}pendingQty=Math.max(1,count);return clean}
 async function startVoice(){
  if(isListening){stopVoice();return}
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -206,7 +241,7 @@ function render(){
  '<header class="topbar"><div class="brandmark">AH</div><div><div class="brand">అంజనేయ హెర్బల్స్</div><div class="subtitle">SMART BILLING · తెలుగు వాయిస్</div></div><span class="live">● READY</span></header>',
  '<main><section class="welcome"><div><p class="eyebrow">SHOP BILLING</p><h1>కొత్త బిల్ ప్రారంభించండి</h1><p>Product పేరు వెతకండి లేదా తెలుగులో మాట్లాడండి.</p></div><div class="welcome-icon">✳</div></section>',
  '<section class="search-panel"><label class="field-label" for="search">PRODUCT SEARCH</label><div class="search-row"><span class="search-icon">⌕</span><input id="search" value="'+esc(query)+'" placeholder="ఉదా: అశ్వగంధ చూర్ణం" autocomplete="off"><button class="clear-search" id="clearSearch" aria-label="Clear search" '+(query?'':'hidden')+'>×</button><button class="voice-btn '+(isListening?"listening":"")+'" id="voice">'+(isListening?"■ Stop":"🎙 మాట్లాడండి")+'</button></div>',
- '<div class="hint">Product పేరు + quantity చెప్పండి. ఉదా: “అశ్వగంధ చూర్ణం రెండు”</div>',
+ '<div class="hint">తెలుగు లేదా Englishలో టైప్ చేయండి. ఉదా: ashwagandha churnam · Voice: “అశ్వగంధ చూర్ణం రెండు”</div>',
  notice?'<div class="voice-message">'+esc(notice)+'</div>':'',
  '<div id="searchResults"></div>',
  '</section><section class="bill-panel"><div class="section-head"><div><p class="eyebrow">CURRENT BILL</p><h2>బిల్ వివరాలు</h2></div><span class="item-count">'+count+' packs</span></div><input id="customer" class="customer-input" placeholder="Customer పేరు (ఐచ్ఛికం)">',
@@ -222,6 +257,16 @@ function render(){
  searchInput.addEventListener('compositionstart',()=>{composing=true});
  searchInput.addEventListener('compositionend',()=>{composing=false;query=searchInput.value;updateSearchResults()});
  searchInput.addEventListener('input',e=>{query=e.target.value;if(composing||e.isComposing)return;refreshSearch()});
+ const commitRomanInput=()=>{
+   const raw=searchInput.value.trim();
+   if(!raw || !/[a-z]/i.test(raw))return;
+   const exact=Object.entries(romanAliases).find(([,list])=>list.some(alias=>romanNorm(alias)===romanNorm(raw)));
+   const converted=exact?exact[0]:toTelugu(raw);
+   if(converted && converted!==raw){query=converted;searchInput.value=converted;updateSearchResults()}
+ };
+ searchInput.addEventListener('blur',commitRomanInput);
+ searchInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commitRomanInput();searchInput.blur()}});
+
  const resultHost=document.querySelector('#searchResults');
  resultHost.addEventListener('click',e=>{const button=e.target.closest('[data-add]');if(button)add(products.find(p=>p.id===Number(button.dataset.add)),pendingQty)});
  updateSearchResults();
