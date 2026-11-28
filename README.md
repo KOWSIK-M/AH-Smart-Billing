@@ -2,7 +2,7 @@
 
 Telugu-first billing PWA for Anjaneya Herbals.
 
-- Product catalogue imported from the supplied Excel workbook (142 products).
+- Product catalogue is bundled as static JavaScript data in `src/main.js` (142 products); the original Excel workbook is not read by the deployed app.
 - Telugu product search and browser speech recognition (te-IN).
 - Quantity editing, item removal, and automatic bill totals.
 - Printable receipt using the phone/browser print dialog.
