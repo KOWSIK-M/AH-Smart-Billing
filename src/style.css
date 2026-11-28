@@ -18,3 +18,15 @@
  .line-total{min-width:58px;font-size:12px}
  .voice-btn{min-height:42px;padding:10px 10px}
 }
+
+/* Clear search affordance and explicit add confirmation */
+.search-row{border:2px solid #d5e0d5;background:#fff;min-height:58px}
+.search-row:focus-within{border-color:#648b6c;box-shadow:0 0 0 3px #648b6c18}
+.search-row input{font-size:16px}
+.clear-search{border:0;background:#edf1ec;color:#52675a;border-radius:50%;width:32px;height:32px;font-size:22px;line-height:1;cursor:pointer;flex:0 0 auto}
+.clear-search[hidden]{display:none}
+.product-result{cursor:default}
+.result-add{border:0;border-radius:8px;background:#e2efdc;color:#245536;padding:9px 12px;font:inherit;font-size:12px;font-weight:800;white-space:nowrap;cursor:pointer;min-height:40px}
+.result-add:active{transform:scale(.97)}
+.voice-message{border-left:3px solid #72966e;font-weight:600}
+@media(max-width:600px){.search-row{min-height:60px}.search-row input{font-size:16px}.clear-search{width:36px;height:36px}.result-add{min-height:44px;padding:10px 11px}}
