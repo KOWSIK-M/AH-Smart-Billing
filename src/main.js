@@ -197,8 +197,11 @@ function editDistance(a,b){
  }
  return row[b.length];
 }
-function matchScore(q,entry){
- const n=norm(q),rn=romanNorm(q),k=entry.key;
+function romanProductKey(name){
+ try{return romanNorm(Sanscript.t(name,'telugu','itrans'))}catch{return ''}
+}
+function matchScore(n,rn,entry){
+ const k=entry.key;
  if(!n&&!rn)return 0;
  if(k===n)return 110;
  if(k.startsWith(n)&&n.length>=2)return 96;
@@ -206,8 +209,14 @@ function matchScore(q,entry){
  if(n.includes(k)&&k.length>=3)return 78;
  for(const a of entry.teluguAliases){if(a===n)return 105;if(a.startsWith(n)&&n.length>=3)return 94;if(a.includes(n)&&n.length>=4)return 86}
  for(const a of entry.romanAliases){if(a===rn)return 110;if(a.startsWith(rn)&&rn.length>=3)return 96;if(a.includes(rn)&&rn.length>=4)return 88}
+ if(entry.romanKey&&rn.length>=4){
+  if(entry.romanKey===rn)return 108;
+  if(entry.romanKey.startsWith(rn))return 93;
+  if(rn.startsWith(entry.romanKey)&&entry.romanKey.length>=4)return 84;
+ }
  if(rn.length>=5){
-  for(const a of entry.romanAliases){
+  const romanCandidates=entry.romanKey?[...entry.romanAliases,entry.romanKey]:entry.romanAliases;
+  for(const a of romanCandidates){
    if(Math.abs(a.length-rn.length)>2)continue;
    const d=editDistance(rn,a),score=1-d/Math.max(rn.length,a.length);
    if(score>=.72)return Math.max(72,score*92);
@@ -226,7 +235,7 @@ const app=document.querySelector('#app');
 const total=()=>cart.reduce((s,p)=>s+p.price*p.qty,0);
 const save=()=>localStorage.setItem('ah-cart',JSON.stringify(cart));
 const productSearchIndex=products.map(p=>({
- p,key:norm(p.name),
+ p,key:norm(p.name),romanKey:romanProductKey(p.name),
  teluguAliases:(aliases[p.name]||[]).map(norm),
  romanAliases:(romanAliases[p.name]||[]).map(romanNorm)
 }));
@@ -239,7 +248,7 @@ function search(q){
  if(exact)return[exact];
  const ranked=[];
  for(const entry of productSearchIndex){
-  const score=matchScore(raw,entry);
+  const score=matchScore(n,rn,entry);
   if(score>=68)ranked.push({p:entry.p,score});
  }
  ranked.sort((a,b)=>b.score-a.score);
