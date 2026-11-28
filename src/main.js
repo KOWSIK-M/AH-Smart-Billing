@@ -150,14 +150,16 @@ let products = rows.trim().split('\n').map((line, i) => {
 });
 const money = n => '₹' + new Intl.NumberFormat('en-IN',{maximumFractionDigits:0}).format(n);
 try {
- const saved=JSON.parse(localStorage.getItem('ah-products')||'{}');
- products=products.map(p=>({...p,...(saved[p.id]||{})}));
+ const saved=JSON.parse(localStorage.getItem('ah-products')||'null');
+ if(Array.isArray(saved))products=saved;
+ else if(saved&&typeof saved==='object')products=products.map(p=>({...p,...(saved[p.id]||{})}));
 } catch {}
 let activeTab='billing';
 const quickQty={};
 const saveCatalogue=()=>{
- const data=Object.fromEntries(products.map(p=>[p.id,{price:p.price,weight:p.weight,available:p.available!==false,stock:p.stock??null}]));
- localStorage.setItem('ah-products',JSON.stringify(data));
+ localStorage.setItem('ah-products',JSON.stringify(products));
+ cart.forEach(item=>{const current=products.find(p=>p.id===item.id);if(current){item.price=current.price;item.weight=current.weight;item.available=current.available;item.stock=current.stock}});
+ save();
 };
 
 // Search-only Telugu phonetic normalization: spoken aspirated/non-aspirated
@@ -316,12 +318,12 @@ function render(){
    const id=Number(b.dataset.saveProduct),p=products.find(x=>x.id===id);if(!p)return;
    const price=Number(document.querySelector('[data-price="'+id+'"]').value),weight=document.querySelector('[data-weight="'+id+'"]').value.trim(),stockRaw=document.querySelector('[data-stock="'+id+'"]').value;
    if(!Number.isFinite(price)||price<0||!weight){alert('ధర మరియు బరువు సరిగ్గా నమోదు చేయండి.');return}
-   p.price=price;p.weight=weight;p.stock=stockRaw===''?null:Math.max(0,Number(stockRaw));p.available=document.querySelector('[data-available="'+id+'"]').checked;
+   p.price=price;p.weight=weight;p.stock=stockRaw===''?null:Math.max(0,Number(stockRaw));if(p.stock!==null&&!Number.isFinite(p.stock)){alert('స్టాక్ సంఖ్య సరిగ్గా నమోదు చేయండి.');return}p.available=document.querySelector('[data-available="'+id+'"]').checked;
    saveCatalogue();rebuildSearchIndex();notice='Product వివరాలు save అయ్యాయి';b.textContent='✓ Saved';setTimeout(()=>{if(b.isConnected)b.textContent='Save changes'},1200);
   }));
   document.querySelector('#addProduct').addEventListener('click',()=>{
    const name=document.querySelector('#newName').value.trim(),price=Number(document.querySelector('#newPrice').value),weight=document.querySelector('#newWeight').value.trim();
-   if(!name||!Number.isFinite(price)||price<0||!weight){alert('పేరు, సరైన ధర మరియు బరువు నమోదు చేయండి.');return}
+   if(!name||document.querySelector('#newPrice').value.trim()===''||!Number.isFinite(price)||price<0||!weight){alert('పేరు, సరైన ధర మరియు బరువు నమోదు చేయండి.');return}
    const id=Math.max(0,...products.map(p=>p.id))+1;products.push({id,name,price,weight,category:'ఇతర ఉత్పత్తులు',available:true,stock:null});saveCatalogue();rebuildSearchIndex();render();
   });
   return;
