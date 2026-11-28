@@ -199,7 +199,15 @@ function render(){
  cart.length?'<div class="cart-list">'+cart.map(p=>'<div class="cart-item"><div class="item-info"><strong>'+esc(p.name)+'</strong><small>'+esc(p.weight)+' pack · '+money(p.price)+' / pack · '+weightSummary(p)+'</small></div><div class="qty-control"><button data-dec="'+p.id+'" aria-label="Decrease quantity">−</button><input data-qty="'+p.id+'" value="'+p.qty+'" inputmode="numeric" aria-label="Package quantity"><button data-inc="'+p.id+'" aria-label="Increase quantity">+</button></div><div class="line-total">'+money(p.qty*p.price)+'</div><button class="remove" data-remove="'+p.id+'" aria-label="Remove product">×</button></div>').join('')+'</div>':'<div class="empty-cart"><div>🧾</div><strong>ఇంకా products చేర్చలేదు</strong><span>పై search ద్వారా products బిల్లులో చేర్చండి</span></div>',
  '<div class="bill-total"><span>బిల్ మొత్తం</span><strong>'+money(total())+'</strong></div><div class="actions"><button class="clear-btn" id="clear">Clear</button><button class="print-btn" id="print">▣ బిల్ ప్రింట్ చేయండి</button></div><p class="print-hint">Print నొక్కినప్పుడు phone యొక్క print dialog తెరుచుకుంటుంది.</p></section><footer>AH SMART BILLING · Product rates Excel catalogue ఆధారంగా</footer></main>'
  ].join('');
- document.querySelector('#search').addEventListener('input',e=>{const pos=e.target.selectionStart;query=e.target.value;render();const el=document.querySelector('#search');el.focus();el.setSelectionRange(pos,pos)});
+ const searchInput=document.querySelector('#search');
+ let composing=false;
+ const refreshSearch=()=>{const el=document.querySelector('#search');if(!el)return;const pos=el.selectionStart;query=el.value;render();const next=document.querySelector('#search');next.focus();try{next.setSelectionRange(pos,pos)}catch{}};
+ searchInput.setAttribute('lang','te');
+ searchInput.setAttribute('autocapitalize','off');
+ searchInput.setAttribute('spellcheck','false');
+ searchInput.addEventListener('compositionstart',()=>{composing=true});
+ searchInput.addEventListener('compositionend',e=>{composing=false;query=e.target.value;refreshSearch()});
+ searchInput.addEventListener('input',e=>{query=e.target.value;if(composing||e.isComposing)return;refreshSearch()});
  document.querySelector('#voice').addEventListener('click',startVoice);
  document.querySelector('#clearSearch').addEventListener('click',()=>{query='';notice='';pendingQty=1;requestedWeightLabel='';render();document.querySelector('#search').focus()});
  document.querySelectorAll('[data-add]').forEach(b=>b.addEventListener('click',()=>add(products.find(p=>p.id===Number(b.dataset.add)),pendingQty)));
